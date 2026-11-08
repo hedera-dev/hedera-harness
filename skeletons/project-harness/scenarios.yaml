@@ -3,9 +3,9 @@
 
 actors:
   alice:
-    fundHbar: 5
+    fundHbar: 25
   bob:
-    fundHbar: 2
+    fundHbar: 5
 
 steps:
   - id: pay
