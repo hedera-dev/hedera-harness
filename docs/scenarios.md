@@ -23,8 +23,8 @@ scenarios:
 
 ```yaml
 actors:
-  alice: { fundHbar: 5 }
-  bob: { fundHbar: 2 }
+  alice: { fundHbar: 25 }
+  bob: { fundHbar: 5 }
 steps:
   - id: gold
     actor: alice
