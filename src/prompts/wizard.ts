@@ -40,7 +40,7 @@ export function commandsBrief(target: string): string {
  */
 export function grillBrief(specPath: string, interactive: boolean): string {
   const shared = [
-    "You are drafting the first spec for this project. Read enough of it to know",
+    "You are drafting a spec for this project. Read enough of it to know",
     "its routes, where components and hooks live, and the conventions someone",
     "adding a feature would follow.",
     "",

@@ -15,7 +15,7 @@ import {
   writeConfig,
 } from "./config.js";
 import { emit } from "./events.js";
-import { commit } from "./git.js";
+import { commit, dirtyPaths } from "./git.js";
 
 /** Where specs live. A convention, not a requirement — `run` takes any path. */
 export const SPECS_DIR = "specs";
@@ -58,26 +58,62 @@ interface Proposal {
 
 /**
  * The agentic setup: an agent reads the project, proposes its commands, and
- * drafts the first spec. Setup is interactive and happens once, so nothing here
- * needs reproducing; the run that reads these files is what must be
- * deterministic.
+ * drafts a spec. The commands half happens once; the spec half is how every
+ * later feature starts, so running this again on a configured project drafts
+ * another spec and leaves `harness.yaml` alone. Setup is interactive, so
+ * nothing here needs reproducing; the run that reads these files is what must
+ * be deterministic.
  *
  * The commands arrive through a tool because the harness consumes them
  * mechanically; the spec arrives as a file because a human edits it.
  */
 export async function wizard(options: WizardOptions): Promise<void> {
   const { repoRoot } = options;
-  if ((await readConfig(repoRoot)) !== null) {
-    throw new WizardError(`${CONFIG_FILE} already exists — edit it directly.`);
-  }
+  // The commands are worked out once per project; a spec is written once per
+  // feature. A project that already has `harness.yaml` is here for the second
+  // half only — refusing it would leave the interview reachable exactly once.
+  const configured = (await readConfig(repoRoot)) !== null;
   const specPath = join(SPECS_DIR, `${options.name}.md`);
   if (existsSync(join(repoRoot, specPath))) {
     throw new WizardError(`${specPath} already exists. Pick another name, or edit that one.`);
   }
 
-  // Commands first, and committed before a word is said about the feature.
-  // Someone who abandons the questions still walks away with a working config,
-  // which is the half a run cannot start without.
+  if (configured) {
+    emit({
+      type: "note",
+      level: "info",
+      text: `${CONFIG_FILE} is already written — going straight to the spec`,
+    });
+  } else await setUp(options);
+
+  // The drafting agent holds Write with permissions bypassed, so the one thing
+  // worth checking is that it wrote the spec and nothing else. On a configured
+  // project the tree may already hold a finished feature, and DOCTOR's advice
+  // for a dirty tree is "commit or stash" — which would commit the damage.
+  const before = await dirtyPaths(repoRoot);
+  const tailored = await draft(repoRoot, specPath, options);
+  const strays = await dirtyPaths(repoRoot, [...before, specPath]);
+  if (strays.length > 0) {
+    emit({
+      type: "note",
+      level: "warn",
+      text: `the drafting agent also touched ${strays.join(", ")} — check these before committing`,
+    });
+  }
+  if (!tailored) {
+    await mkdir(dirname(join(repoRoot, specPath)), { recursive: true });
+    await writeFile(join(repoRoot, specPath), SKELETON);
+  }
+  emit({ type: "spec:written", path: specPath, tailored });
+}
+
+/**
+ * The commands half: read the project, propose them, commit them. Committed
+ * before a word is said about the feature, so someone who abandons the
+ * questions still walks away with the half a run cannot start without.
+ */
+async function setUp(options: WizardOptions): Promise<void> {
+  const { repoRoot } = options;
   const stop = working("reading the project to work out its commands");
   const proposal = await propose(repoRoot, options.model).finally(stop);
 
@@ -107,13 +143,6 @@ export async function wizard(options: WizardOptions): Promise<void> {
   await writeConfig(repoRoot, proposal.config, proposal.notes);
   // Same reason init commits: an uncommitted config is dirt under DOCTOR.
   await commit([CONFIG_FILE], `chore: record harness commands in ${CONFIG_FILE}`, repoRoot);
-
-  const tailored = await draft(repoRoot, specPath, options);
-  if (!tailored) {
-    await mkdir(dirname(join(repoRoot, specPath)), { recursive: true });
-    await writeFile(join(repoRoot, specPath), SKELETON);
-  }
-  emit({ type: "spec:written", path: specPath, tailored });
 }
 
 /**

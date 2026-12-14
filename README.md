@@ -21,6 +21,8 @@ harness run --spec specs/feature.md
 
 Both write `harness.yaml` and commit it, because it describes the project rather than a run.
 
+Run `harness wizard <name>` again for each later feature: a project that already has `harness.yaml` skips the commands half, keeps the file as it is, and goes straight to the interview — writing only `specs/<name>.md`.
+
 The interview asks one question at a time and follows your answers — it has read the project, so it asks about what you have not said:
 
 ```

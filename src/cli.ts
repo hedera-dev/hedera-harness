@@ -30,7 +30,9 @@ Run from inside the target repository.
   init                write harness.yaml by answering four questions, with
                       defaults read from the project itself
   wizard [name]       the same, worked out by an agent that reads the project,
-                      which then interviews you and drafts specs/<name>.md
+                      which then interviews you and drafts specs/<name>.md.
+                      Run it again for each later spec: an existing
+                      harness.yaml is kept and only the spec is written
   run --spec <path>   build the feature described by a spec
   report [run]        read a finished run: what it did, what the evaluator
                       checked, and whether to believe it (default: the latest)
