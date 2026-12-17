@@ -217,10 +217,33 @@ It also refuses a run whose branch is behind the one you are on: switching to it
 - Node 20+
 - git, and a repo with at least one commit and a clean tree
 - A `package.json` at the repo root
-- Claude Code credentials — a subscription login or `ANTHROPIC_API_KEY`
+- Claude Code credentials — a subscription login or `ANTHROPIC_API_KEY`. See [Secrets](#secrets) for where each of a run's secrets goes
 - Chromium for EVALUATE — `npx playwright install chromium`. DOCTOR checks for it and says this if it is missing.
 - macOS or Linux. EVALUATE sandboxes the judging agent and refuses to run unsandboxed, so it needs seatbelt (macOS, already there) or bubblewrap (Linux, `apt install bubblewrap`). An unsandboxed evaluator could read the code, which is the one thing it may not do — so a missing sandbox ends the run rather than downgrading it.
 - Hedera skills, for a project that does not carry its own — `npx skills add hedera-dev/hedera-skills`. Optional: a run without them works, with less Hedera knowledge behind it. Installing them as a Claude Code plugin instead does not reach a run, which only loads what the project carries.
+
+## Secrets
+
+Three separate things, and the harness reads none of them from a file.
+
+**Claude Code credentials.** Either a subscription login — run `claude` once and log in — or `ANTHROPIC_API_KEY` exported in the shell. A subscription login lives in `~/.claude`, which is the one part of your home directory the sandboxed evaluator is still allowed to read, so both agents in a run can authenticate.
+
+**The operator account, for specs that sign.** `HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY`, exported in the shell you run `harness run` from:
+
+```bash
+export HEDERA_OPERATOR_ID=0.0.12345
+export HEDERA_OPERATOR_KEY=302e...
+```
+
+The harness never loads a `.env` file, so the same key sitting in your project's `.env` does not reach it — DOCTOR reports "no wallet" while the key is right there in the repo. Export it as well.
+
+Use a throwaway testnet account, funded from [portal.hedera.com/faucet](https://portal.hedera.com/faucet). The key is handed to the judging agent, which imports it into the running app in a real browser — scaffolded Hedera apps keep a burner key in `localStorage` — so it ends up wherever that browser profile does. Never a mainnet key, even though `HEDERA_NETWORK` accepts one.
+
+**Your app's own `.env`.** Yours to write before the first run. DOCTOR installs, builds and serves the untouched repo, so an app that cannot start without `.env` fails the baseline — and that failure says the command is wrong or the project is broken, which is not the same as telling you a variable is missing. Copy the project's `.env.example` and fill it in first.
+
+Between runs, watch for new lines in `.env.example`: the building agent is refused every write to a real `.env`, so that is where it records a variable the feature needs. Copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
+
+In CI, all of the above are job secrets. Nothing in a run reads a secret off disk, so there is no file to mount — export them into the step that calls `harness run`.
 
 ## Configuration
 
