@@ -241,7 +241,7 @@ Use a throwaway testnet account, funded from [portal.hedera.com/faucet](https://
 
 **Your app's own `.env`.** Yours to write before the first run. DOCTOR installs, builds and serves the untouched repo, so an app that cannot start without `.env` fails the baseline — and that failure says the command is wrong or the project is broken, which is not the same as telling you a variable is missing. Copy the project's `.env.example` and fill it in first.
 
-Between runs, watch for new lines in `.env.example`: the building agent is refused every write to a real `.env`, so that is where it records a variable the feature needs. Copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
+Between runs, watch for new lines in `.env.example`: the building agent is refused writes to a real `.env` — as a path and in the obvious shell commands — so that is where it records a variable the feature needs. Copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
 
 In CI, all of the above are job secrets. Nothing in a run reads a secret off disk, so there is no file to mount — export them into the step that calls `harness run`.
 
