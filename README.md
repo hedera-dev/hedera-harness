@@ -43,15 +43,13 @@ DOCTOR → DERIVE → GENERATE → TEST → EVALUATE → done
                       └─────────┴────────┘   repair, up to --max-attempts (default 3)
 ```
 
-
 | Stage        | What happens                                                                                                                                                                                                                                                                    |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **DOCTOR**   | Deterministic, no agent. Checks git, a clean tree, your browser and wallet, and that `harness.yaml` names commands that exist — then runs install, build and test on the untouched repo, so a project that was already broken fails here rather than being blamed on the agent. |
+| **DOCTOR**   | Deterministic, no agent. Checks git, a clean tree, your browser, wallet and project skills, and that `harness.yaml` names commands that exist — then runs install, build and test on the untouched repo, so a project that was already broken fails here rather than being blamed on the agent. A missing browser, wallet or skill set is said out loud and the run continues; a wrong command or a broken baseline stops it. |
 | **DERIVE**   | An agent reads your spec — only the spec, never the code — and writes down what a judge could settle by reading a value. Runs before anything is built, so nothing about the app can shape it.                                                                                  |
 | **GENERATE** | An agent implements the spec. It decides which files to touch and whether to write tests.                                                                                                                                                                                       |
 | **TEST**     | Install, build, test — stopping at the first failure. No agent involved.                                                                                                                                                                                                        |
 | **EVALUATE** | A second agent judges the running app against the spec, driving a real browser and reading chain state from the public mirror node. It cannot see your code.                                                                                                                    |
-
 
 Each attempt is committed to a `harness/<timestamp>` branch. When the run ends you are back on the branch you started from.
 
@@ -83,18 +81,33 @@ The page at `/status` shows which Hedera network the app is pointed at.
 Written by `harness init` or `harness wizard`, and committed, because it describes the project rather than a run:
 
 ```yaml
+install: yarn install
 # Root next:build delegates to `next build` in @sh/nextjs, the only production
 # build in the repo (hardhat has only compile).
 build: yarn next:build
-# next:dev runs `next dev` and keeps running;
+test: yarn test
+# next:dev runs `next dev` and keeps running.
 serve: yarn next:dev
 ```
 
-`init` asks you for them, offering what your `package.json` actually contains. `wizard` has an agent read the project and propose them instead — worth it because script names lie often enough: in scaffold-hbar the root has no `build`, `test` or `dev` at all, and inside `packages/nextjs`, `start` is a dev server while `serve` runs the production build.
+| Field     | Required | What it is                                                                  |
+| --------- | -------- | --------------------------------------------------------------------------- |
+| `install` | yes      | Brings dependencies up to date                                                |
+| `build`   | yes      | Produces the build the run is judged against                                  |
+| `test`    | no       | Your test command. Omit it, or set it to `null`, when the repo has none       |
+| `serve`   | yes      | Starts the app and keeps running. The evaluator drives whatever this serves   |
+
+`init` asks you for them, offering what your `package.json` actually contains. Answering `none` to the test question is a real answer, not a skipped one. `wizard` has an agent read the project and propose them instead — worth it because script names lie often enough: in scaffold-hbar the root has no `build`, `test` or `dev` at all, and inside `packages/nextjs`, `start` is a dev server while `serve` runs the production build.
 
 The comments are the agent's reasoning, kept so the next person to read the file knows why this command and not the obvious-looking one. Edit any line by hand; the harness will not overwrite it.
 
-Each command is a string, or `{ run, cwd }` when it must run somewhere other than the repo root.
+Each command is a string, or `{ run, cwd }` when it must run somewhere other than the repo root:
+
+```yaml
+build:
+  run: yarn build
+  cwd: packages/nextjs
+```
 
 ## Commands
 
@@ -197,22 +210,44 @@ It also refuses a run whose branch is behind the one you are on: switching to it
 
 **A verdict is never re-rolled.** If the evaluator answers, that answer stands. Only the *absence* of one earns a second look.
 
-**Secrets never reach git history.** `.env` files can never be staged — the enforceable half, since the harness owns the commit.
+**Secrets never reach git history.** `.env` files can never be staged — the enforceable half, since the harness owns the commit. The building agent is refused writes to them too, as a path or inside a shell command, and `.env.example` is where it is told to record a new variable instead. It is also refused `git push --force` and `filter-branch`: throwing away a branch undoes everything a run did except a rewrite of history you had already published.
 
 ## Requirements
 
 - Node 20+
 - git, and a repo with at least one commit and a clean tree
 - A `package.json` at the repo root
-- Claude Code credentials — a subscription login or `ANTHROPIC_API_KEY`
+- Claude Code credentials — a subscription login or `ANTHROPIC_API_KEY`. See [Secrets](#secrets) for where each of a run's secrets goes
 - Chromium for EVALUATE — `npx playwright install chromium`. DOCTOR checks for it and says this if it is missing.
+- macOS or Linux. EVALUATE sandboxes the judging agent and refuses to run unsandboxed, so it needs seatbelt (macOS, already there) or bubblewrap (Linux, `apt install bubblewrap`). An unsandboxed evaluator could read the code, which is the one thing it may not do — so a missing sandbox ends the run rather than downgrading it.
+- Hedera skills, for a project that does not carry its own — `npx skills add hedera-dev/hedera-skills`. Optional: a run without them works, with less Hedera knowledge behind it. Installing them as a Claude Code plugin instead does not reach a run, which only loads what the project carries.
 
+## Secrets
 
+Three separate things, and the harness reads none of them from a file.
+
+**Claude Code credentials.** Either a subscription login — run `claude` once and log in — or `ANTHROPIC_API_KEY` exported in the shell. A subscription login lives in `~/.claude`, which is the one part of your home directory the sandboxed evaluator is still allowed to read, so both agents in a run can authenticate.
+
+**The operator account, for specs that sign.** `HEDERA_OPERATOR_ID` and `HEDERA_OPERATOR_KEY`, exported in the shell you run `harness run` from:
+
+```bash
+export HEDERA_OPERATOR_ID=0.0.12345
+export HEDERA_OPERATOR_KEY=302e...
+```
+
+The harness never loads a `.env` file, so the same key sitting in your project's `.env` does not reach it — DOCTOR reports "no wallet" while the key is right there in the repo. Export it as well.
+
+Use a throwaway testnet account, funded from [portal.hedera.com/faucet](https://portal.hedera.com/faucet). The key is handed to the judging agent, which imports it into the running app in a real browser — scaffolded Hedera apps keep a burner key in `localStorage` — so it ends up wherever that browser profile does. Never a mainnet key, even though `HEDERA_NETWORK` accepts one.
+
+**Your app's own `.env`.** Yours to write before the first run. DOCTOR installs, builds and serves the untouched repo, so an app that cannot start without `.env` fails the baseline — and that failure says the command is wrong or the project is broken, which is not the same as telling you a variable is missing. Copy the project's `.env.example` and fill it in first.
+
+Between runs, watch for new lines in `.env.example`: the building agent is refused writes to a real `.env` — as a path and in the obvious shell commands — so that is where it records a variable the feature needs. Copying it across is yours to do, and an attempt that depends on it keeps failing until you have.
+
+In CI, all of the above are job secrets. Nothing in a run reads a secret off disk, so there is no file to mount — export them into the step that calls `harness run`.
 
 ## Configuration
 
 Machine-level settings are environment variables, deliberately kept out of `harness.yaml`:
-
 
 |                       |                                                                                                                                                                             |
 | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -223,8 +258,8 @@ Machine-level settings are environment variables, deliberately kept out of `harn
 | `HEDERA_MIRROR_NODE`  | Overrides the mirror node URL derived from the network.                                                                                                                     |
 | `HEDERA_OPERATOR_ID`  | A funded testnet account the app can sign with. DOCTOR checks it exists and has a balance.                                                                                  |
 | `HEDERA_OPERATOR_KEY` | Its private key. Passed to the evaluator to import into the app, and scrubbed from every artifact. The harness never signs with it.                                         |
+| `PLAYWRIGHT_BROWSERS_PATH` | Where the browser lives, when it is not in Playwright's default cache. Both DOCTOR's check and what the sandboxed evaluator is allowed to read follow it.               |
 | `NO_COLOR`            | Turns off colour. Already off when stdout is not a terminal, so piping or redirecting needs nothing.                                                                        |
-
 
 Every stage is bounded by a clock — generation, evaluation, each command, and the dev server becoming ready. A breach ends that stage with a reason rather than hanging the run. The numbers live beside the code they bound, in `src/`, each with what measurement set it.
 
