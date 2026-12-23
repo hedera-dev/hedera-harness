@@ -22,7 +22,8 @@ import { wizard } from "./wizard.js";
 const USAGE = `usage: harness init [--yes]
        harness wizard [name] [--model NAME] [--yes]
        harness run --spec <path> [--max-attempts N] [--max-spend USD]
-                          [--model NAME] [--judge-model NAME] [--yes] [--json]
+                   [--model NAME] [--judge-model NAME] [--review] [--continue]
+                   [--yes] [--json]
        harness report [run] [--full]
 
 Run from inside the target repository.
